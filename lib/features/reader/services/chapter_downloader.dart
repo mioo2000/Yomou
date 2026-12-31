@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:typed_data';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:yomou/data/sources/giga_scramble.dart';
@@ -51,10 +53,13 @@ class ChapterDownloader {
     if (pages.isEmpty) return null;
     final dir = await chapterDir(mangaId, chapterId);
     if (!await dir.exists()) return null;
-    return [
-      for (var i = 0; i < pages.length; i++)
-        p.join(dir.path, _pageFileName(i, pages[i])),
-    ];
+    final paths = <String>[];
+    for (var i = 0; i < pages.length; i++) {
+      final path = p.join(dir.path, _pageFileName(i, pages[i]));
+      if (!await File(path).exists()) return null;
+      paths.add(path);
+    }
+    return paths;
   }
 
   /// Downloads every page of a chapter to disk. Sequential (polite to the
@@ -82,6 +87,8 @@ class ChapterDownloader {
             false;
 
     final saved = <String>[];
+    final settings = await loadDownloadSettings();
+    final publishToPublic = settings.downloadsFolder == kFolderPublic;
     for (var i = 0; i < pages.length; i++) {
       if (isCancelled?.call() ?? false) {
         await dir.delete(recursive: true);
@@ -105,6 +112,21 @@ class ChapterDownloader {
         } catch (_) {
           await dir.delete(recursive: true);
           return null;
+        }
+        if (publishToPublic) {
+          try {
+            final uri = await const MethodChannel('com.hlomatsi.yomou/storage')
+                .invokeMethod<String>('saveChapterPage', {
+              'bytes': Uint8List.fromList(bytes),
+              'fileName': p.basename(file.path),
+              'relativePath': 'Download/Yomou/chapters/$mangaId/$chapterId',
+              'mimeType': _mimeType(url),
+            });
+            if (uri == null || uri.isEmpty) throw StateError('Public save failed');
+          } catch (_) {
+            await dir.delete(recursive: true);
+            return null;
+          }
         }
       }
       saved.add(file.path);
@@ -182,7 +204,14 @@ class ChapterDownloader {
 
   static Future<bool> isDownloaded(String mangaId, String chapterId) async {
     final dir = await chapterDir(mangaId, chapterId);
-    return await dir.exists();
+    if (!await dir.exists()) return false;
+    try {
+      await for (final entity in dir.list()) {
+        if (entity is File && p.basename(entity.path).startsWith('page_') &&
+            await entity.length() > 0) return true;
+      }
+    } catch (_) {}
+    return false;
   }
 
   /// Total size in bytes of all downloaded pages for [mangaId].
@@ -201,6 +230,16 @@ class ChapterDownloader {
 
   static String _pageFileName(int pageIndex, String url) {
     return 'page_${pageIndex + 1}.${_imageExtension(url)}';
+  }
+
+  static String _mimeType(String url) {
+    switch (_imageExtension(url)) {
+      case 'jpg':
+      case 'jpeg': return 'image/jpeg';
+      case 'webp': return 'image/webp';
+      case 'gif': return 'image/gif';
+      default: return 'image/png';
+    }
   }
 
   static String _imageExtension(String url) {
