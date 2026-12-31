@@ -188,14 +188,24 @@ class MainActivity : FlutterFragmentActivity() {
                             put(MediaStore.Downloads.RELATIVE_PATH, relativePath)
                             put(MediaStore.Downloads.IS_PENDING, 1)
                         }
-                        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                            ?: throw IllegalStateException("MediaStore could not create the file")
+                        // Some Android/OEM MediaStore providers reject the
+                        // Downloads collection for image MIME types. Try the
+                        // Downloads collection first, then the general Files
+                        // collection while keeping the same public Download path.
+                        val uri = contentResolver.insert(
+                            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                            values
+                        ) ?: contentResolver.insert(
+                            MediaStore.Files.getContentUri("external"),
+                            values
+                        ) ?: throw IllegalStateException("MediaStore could not create the file")
                         try {
-                            contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                            contentResolver.openOutputStream(uri, "w")?.use { it.write(bytes) }
                                 ?: throw IllegalStateException("Could not open public file")
-                            values.clear()
-                            values.put(MediaStore.Downloads.IS_PENDING, 0)
-                            contentResolver.update(uri, values, null, null)
+                            val published = ContentValues().apply {
+                                put(MediaStore.Downloads.IS_PENDING, 0)
+                            }
+                            contentResolver.update(uri, published, null, null)
                             result.success(uri.toString())
                         } catch (e: Exception) {
                             contentResolver.delete(uri, null, null)
