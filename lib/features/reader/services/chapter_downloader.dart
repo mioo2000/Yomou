@@ -113,20 +113,24 @@ class ChapterDownloader {
           await dir.delete(recursive: true);
           return null;
         }
-        if (publishToPublic) {
-          try {
-            final uri = await const MethodChannel('com.hlomatsi.yomou/storage')
-                .invokeMethod<String>('saveChapterPage', {
-              'bytes': Uint8List.fromList(bytes),
-              'fileName': p.basename(file.path),
-              'relativePath': 'Download/Yomou/chapters/$mangaId/$chapterId',
-              'mimeType': _mimeType(url),
-            });
-            if (uri == null || uri.isEmpty) throw StateError('Public save failed');
-          } catch (_) {
-            await dir.delete(recursive: true);
-            return null;
-          }
+      }
+
+      // Publish cached pages too. A chapter may already exist in the app's
+      // private storage from an earlier download, so exporting only newly
+      // fetched pages leaves Public downloads empty.
+      if (publishToPublic) {
+        try {
+          final bytes = await file.readAsBytes();
+          final uri = await const MethodChannel('com.hlomatsi.yomou/storage')
+              .invokeMethod<String>('saveChapterPage', {
+            'bytes': Uint8List.fromList(bytes),
+            'fileName': p.basename(file.path),
+            'relativePath': 'Download/Yomou/chapters/$mangaId/$chapterId',
+            'mimeType': _mimeType(url),
+          });
+          if (uri == null || uri.isEmpty) throw StateError('Public save failed');
+        } catch (_) {
+          return null;
         }
       }
       saved.add(file.path);
