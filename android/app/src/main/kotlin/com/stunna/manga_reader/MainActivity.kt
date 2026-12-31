@@ -169,6 +169,42 @@ class MainActivity : FlutterFragmentActivity() {
                 // dir on API 29+, which is neither shared nor visible to the
                 // user, so settings would label a private folder "Public
                 // downloads". Resolving it natively keeps the label honest.
+                "saveChapterPage" -> {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                        result.error("unsupported", "Public chapter export requires Android 10 or newer", null)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        val bytes = call.argument<ByteArray>("bytes")
+                            ?: throw IllegalArgumentException("Missing page bytes")
+                        val name = call.argument<String>("fileName")
+                            ?: throw IllegalArgumentException("Missing file name")
+                        val relativePath = call.argument<String>("relativePath")
+                            ?: "Download/Yomou/chapters"
+                        val mime = call.argument<String>("mimeType") ?: "image/png"
+                        val values = ContentValues().apply {
+                            put(MediaStore.Downloads.DISPLAY_NAME, name)
+                            put(MediaStore.Downloads.MIME_TYPE, mime)
+                            put(MediaStore.Downloads.RELATIVE_PATH, relativePath)
+                            put(MediaStore.Downloads.IS_PENDING, 1)
+                        }
+                        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                            ?: throw IllegalStateException("MediaStore could not create the file")
+                        try {
+                            contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                                ?: throw IllegalStateException("Could not open public file")
+                            values.clear()
+                            values.put(MediaStore.Downloads.IS_PENDING, 0)
+                            contentResolver.update(uri, values, null, null)
+                            result.success(uri.toString())
+                        } catch (e: Exception) {
+                            contentResolver.delete(uri, null, null)
+                            throw e
+                        }
+                    } catch (e: Exception) {
+                        result.error("public_download", e.message, null)
+                    }
+                }
                 "getPublicDownloadsPath" -> {
                     result.success(
                         Environment.getExternalStoragePublicDirectory(
