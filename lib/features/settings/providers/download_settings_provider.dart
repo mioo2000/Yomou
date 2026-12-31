@@ -120,8 +120,12 @@ class DownloadSettings {
       if (folder == kFolderPublic) {
         final public = await getPublicDownloadsPath() ??
             (await getDownloadsDirectory())?.path;
+        // Keep the offline cache in app storage. ChapterDownloader publishes
+        // a second copy into shared Downloads via Android MediaStore.
         if (public != null && public.isNotEmpty) {
-          return Directory(p.join(public, 'chapters'));
+          return Directory(p.join(
+            (await getApplicationSupportDirectory()).path, 'chapters',
+          ));
         }
       } else if (folder == kFolderDocuments) {
         final docs = await getApplicationDocumentsDirectory();
